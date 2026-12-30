@@ -1,0 +1,16 @@
+.gradle/
+.kotlin/
+.idea/
+local.properties
+build/
+*.iml
+*.keystore
+*.jks
+*.pem
+.env*
+*.apk
+*.aab
+*.ttf
+*.wav
+*.mp3
+app/src/offline/assets/*.zip
