@@ -1,0 +1,16 @@
+Notes 0.1.0
+Original application code is licensed under GPL-3.0-only (GPL.txt).
+
+Vosk Android 0.3.75 and vosk-model-small-ru-0.22
+Copyright Alpha Cephei Inc. and Vosk contributors. Apache License 2.0 (Apache.txt).
+https://alphacephei.com/vosk/models
+The Offline build redistributes the unchanged model archive. Standard includes
+the runtime only. Model evaluations are published by Alpha Cephei.
+
+Kotlin and AndroidX (Compose, Activity and transitive AndroidX dependencies)
+are distributed under Apache License 2.0. See Apache.txt.
+JNA 5.18.1 is distributed under the Apache 2.0 option of its dual license.
+https://github.com/java-native-access/jna
+Lucide / Feather icons are adapted to Android VectorDrawable resources.
+Full ISC and MIT notices in Lucide.txt.
+The Gradle Wrapper in the source distribution is licensed under Apache 2.0.
