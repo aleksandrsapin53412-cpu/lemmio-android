@@ -54,7 +54,7 @@ private fun SQLiteDatabase.runSql(sql: String, vararg args: Any) = execSQL(sql, 
 private fun <T> SQLiteDatabase.rows(sql: String, vararg args: String, read: (Cursor) -> T) =
     rawQuery(sql, args).use { c -> buildList { while (c.moveToNext()) add(read(c)) } }
 
-class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 1) {
+class Store private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 1) {
     companion object {
         @Volatile private var instance: Store? = null
 
