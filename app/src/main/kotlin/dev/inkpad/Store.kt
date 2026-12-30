@@ -36,7 +36,7 @@ class Store private constructor(val ctx:Context):SQLiteOpenHelper(ctx,"notes.db"
     init { setWriteAheadLoggingEnabled(true) }
     override fun onConfigure(db:SQLiteDatabase){
         db.setForeignKeyConstraintsEnabled(true)
-        db.rawQuery("PRAGMA synchronous=FULL",null).close()
+        db.execSQL("PRAGMA synchronous=FULL")
     }
     override fun onCreate(db:SQLiteDatabase){
         db.execSQL("CREATE TABLE books(id TEXT PRIMARY KEY,name TEXT,subject TEXT,term TEXT,folder TEXT,tags TEXT,layout TEXT,version TEXT,parents TEXT,modified INTEGER)")
