@@ -98,7 +98,7 @@ class Handwriting(private val board:Board){
             board.pagesChanged(board.pages.toMutableList().apply{addAll(i+1,extra)},i)
         }
         for((index,part) in chunks.withIndex()){
-            board.applyEdit(Edit(if(index==0 && old!=null)listOf(old) else emptyList(),part),i++)
+            board.applyEdit(Edit(if(index==0 && old!=null)listOf(old) else emptyList(),part),i=i++)
         }
     }
 }
