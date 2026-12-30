@@ -69,26 +69,30 @@ class TabletTest {
         val book = Book("Calculus", "Analysis", "Term 3")
         activity.db.create(book, listOf(Sheet(paper = Paper.DOT)))
         activity.ru = false
+        val root = activity.window.decorView
+        val image = Bitmap.createBitmap(854, 1280, Bitmap.Config.ARGB_8888)
+        fun render() {
+            repeat(6) {
+                Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+                root.measure(
+                    View.MeasureSpec.makeMeasureSpec(854, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY)
+                )
+                root.layout(0, 0, 854, 1280)
+                root.draw(Canvas(image))
+            }
+        }
+        render()
         activity.open(book)
         val board = activity.board!!
         Handwriting(board).insert("Differentiation", Point(50f, 80f), 34f, "", 0)
         activity.db.flush()
-        val root = activity.window.decorView
-        repeat(5) {
-            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
-            root.measure(
-                View.MeasureSpec.makeMeasureSpec(854, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY)
-            )
-            root.layout(0, 0, 854, 1280)
-        }
-        assertTrue(board.height > board.width)
-        val image = Bitmap.createBitmap(854, 1280, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(image))
+        render()
         val folder = File("build/screens").apply { mkdirs() }
         folder.resolve("portrait.png").outputStream().use {
             image.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
+        assertTrue("Canvas dimensions ${board.width} x ${board.height}", board.height > board.width && board.width > 0)
         control.pause().stop().destroy()
     }
 }
