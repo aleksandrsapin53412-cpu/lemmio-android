@@ -1,8 +1,8 @@
-# Notes for Android
+# Lemmio for Android
 
 [Русский](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md)
 
-An offline tablet notebook built for handwritten mathematics. Notes is a working title. Version 0.1.0 is a development build. The permanent name, application ID, signing key and publication are pending approval. Keep an independent backup of essential lecture material.
+An offline tablet notebook built for handwritten mathematics. Version 0.1.0 is a development build. The public release and production signing key are pending approval. Keep an independent backup of essential lecture material.
 
 ![Editor](docs/images/editor.png)
 

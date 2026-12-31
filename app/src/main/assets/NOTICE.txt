@@ -1,4 +1,4 @@
-Notes 0.1.0
+Lemmio 0.1.0
 Original application code is licensed under GPL-3.0-only (GPL.txt).
 
 Vosk Android 0.3.75 and vosk-model-small-ru-0.22

@@ -65,7 +65,7 @@ fun MainActivity.Library() {
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            tr("Конспекты", "Notes"),
+                            "Lemmio",
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 20.sp,
                         )

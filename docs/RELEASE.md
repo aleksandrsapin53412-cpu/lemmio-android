@@ -1,6 +1,6 @@
 # Release checklist
 
-- [ ] Agree on app name, repository name and permanent Android package ID. Review dependency notices.
+- [ ] Review the permanent Android package ID before publishing Lemmio. Review dependency notices.
 - [ ] Complete the [physical stylus checklist](PEN-CHECKLIST.ru.md), 100-minute lecture, PDF and restore trials. Record device and OS versions. Confirm regional privacy requirements and consent for recording.
 - [ ] Run the manual Android 16 CI job including instrumentation. Review test results, accessibility, lint, screenshots and changelog.
 - [ ] Generate a dedicated long-lived signing key under the publisher’s control. Keep the key and signing credentials outside the project and back them up separately. Use Android Studio’s signed APK workflow for both release flavors with the same key.
