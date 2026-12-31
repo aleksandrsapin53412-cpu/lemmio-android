@@ -4,6 +4,7 @@ import android.content.*
 import android.media.MediaPlayer
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.items
@@ -15,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -24,16 +27,62 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 fun encode(b: Brush) =
-    listOf(b.tool.name, b.color, b.width, b.sensitivity, b.whole).joinToString("|")
+    listOf(
+            "v3",
+            b.tool.name,
+            b.color,
+            b.width,
+            b.sensitivity,
+            b.eraseMode.name,
+            b.returnAfterErase,
+            b.ink.nib.name,
+            b.ink.minimum,
+            b.ink.maximum,
+            b.ink.midpoint,
+            b.ink.smoothing,
+            b.ink.stabilization,
+        )
+        .joinToString("|")
 
 fun decode(s: String): Brush {
     val a = s.split('|')
-    return Brush(Tool.valueOf(a[0]), a[1].toInt(), a[2].toFloat(), a[3].toFloat(), a[4].toBoolean())
+    if (a.first() == "v2" || a.first() == "v3")
+        return Brush(
+            Tool.valueOf(a[1]),
+            a[2].toInt(),
+            a[3].toFloat(),
+            a[4].toFloat(),
+            EraseMode.valueOf(a[5]),
+            a[6].toBoolean(),
+            if (a.first() == "v3")
+                InkProfile(
+                    Nib.valueOf(a[7]),
+                    a[8].toFloat(),
+                    a[9].toFloat(),
+                    a[10].toFloat(),
+                    a[11].toFloat(),
+                    a[12].toFloat(),
+                )
+            else InkProfile(),
+        )
+    val tool = Tool.valueOf(a[0])
+    // Previous versions displayed and stored the eraser's radius as width.
+    return Brush(
+        tool,
+        a[1].toInt(),
+        a[2].toFloat() * if (tool == Tool.ERASER) 2f else 1f,
+        a[3].toFloat(),
+        if (a[4].toBoolean()) EraseMode.STROKE else EraseMode.PARTIAL,
+    )
 }
 
 fun MainActivity.change(b: Board, brush: Brush) {
     b.brush = brush
     other?.brush = brush
+    if (brush.tool == Tool.ERASER) {
+        b.hardwareEraser = brush
+        other?.hardwareEraser = brush
+    }
     prefs.edit().putString("tool-" + brush.tool, encode(brush)).apply()
 }
 
@@ -58,12 +107,17 @@ fun MainActivity.Swatch(c: Int, selected: Boolean, fn: () -> Unit) {
 fun MainActivity.Editor(b: Board) {
     val brush = b.brush
     val favorites =
-        remember(refresh) { prefs.getStringSet("fav", emptySet()).orEmpty().map { decode(it) } }
+        remember(refresh) {
+            prefs.getStringSet("fav", emptySet()).orEmpty().mapNotNull {
+                runCatching { decode(it) }.getOrNull()
+            }
+        }
     fun toggle(name: String) {
         panel = if (panel == name) "" else name
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val narrow = maxWidth < 700.dp
+        val boardWidth = with(LocalDensity.current) { maxWidth.toPx() }
         val rail = if (narrow) maxWidth * .7f else minOf(348.dp, maxWidth * .35f)
         Column {
             if (!focus) {
@@ -105,7 +159,8 @@ fun MainActivity.Editor(b: Board) {
                         for (t in quick) {
                             if (!extraTools && t !in quick.take(4)) continue
                             Btn(tools[t.ordinal], toolName(t), brush.tool == t) {
-                                if (t == brush.tool || t == Tool.LINE) dialog = "brush"
+                                if (t == brush.tool || t == Tool.LINE)
+                                    dialog = if (t == Tool.LASSO) "lasso" else "brush"
                                 select(b, t)
                             }
                         }
@@ -140,9 +195,15 @@ fun MainActivity.Editor(b: Board) {
                     Strip {
                         Chip("− 10%") { b.transform(.9f) }
                         Chip("+ 10%") { b.transform(1.1f) }
-                        Btn(R.drawable.ic_copy, tr("Копировать", "Copy")) {
+                        Btn(R.drawable.ic_copy, tr("Дублировать", "Duplicate")) {
                             b.transform(dx = 25f, dy = 25f, copy = true)
                         }
+                        Chip(tr("Копировать", "Copy")) { clipboard = b.selection() }
+                        Chip(tr("Вырезать", "Cut")) {
+                            clipboard = b.selection()
+                            b.transform(delete = true)
+                        }
+                        Chip(tr("Цвет и толщина", "Color and width")) { dialog = "selectionStyle" }
                         Btn(R.drawable.ic_trash2, tr("Удалить", "Delete")) {
                             b.transform(delete = true)
                         }
@@ -160,12 +221,22 @@ fun MainActivity.Editor(b: Board) {
             Row(Modifier.weight(1f)) {
                 if (!focus && panel == "pdf" && other != null) {
                     val ref = other!!
-                    Column(Modifier.weight(1f).background(base)) {
+                    Column(Modifier.weight(splitRatio).background(base)) {
                         Strip {
                             Btn(R.drawable.ic_chevronleft, tr("Назад", "Previous")) {
                                 ref.go(ref.page - 1)
                             }
-                            Text("PDF · " + (ref.page + 1) + " / " + ref.pages.size)
+                            Text(
+                                "PDF · " + (ref.page + 1) + " / " + ref.pages.size,
+                                Modifier.clickable {
+                                    pageDialogBoard = ref
+                                    dialog = "pageNumber"
+                                },
+                            )
+                            Btn(R.drawable.ic_search, tr("Поиск по PDF", "Find in PDF")) {
+                                pageDialogBoard = ref
+                                dialog = "pdfSearch"
+                            }
                             Btn(R.drawable.ic_chevronright, tr("Вперёд", "Next")) {
                                 ref.go(ref.page + 1)
                             }
@@ -176,36 +247,43 @@ fun MainActivity.Editor(b: Board) {
                             AndroidView(
                                 { ref },
                                 Modifier.fillMaxSize(),
-                                update = {
-                                    it.brush = brush
-                                    it.theme(dark, look == 1)
-                                },
+                                update = { it.theme(dark, look == 1) },
                             )
                         }
                     }
-                }
-                if (!focus && panel in listOf("pages", "audio")) {
-                    Column(
-                        Modifier.width(if (panel == "pages") minOf(205.dp, rail) else rail)
-                            .fillMaxHeight()
-                            .background(base)
-                    ) {
-                        Row(
-                            Modifier.padding(start = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                    Box(
+                        Modifier.width(16.dp).fillMaxHeight().background(base).pointerInput(
+                            boardWidth
                         ) {
-                            Text(
-                                if (panel == "pages") tr("Страницы", "Pages")
-                                else tr("Лекция", "Lecture"),
-                                Modifier.weight(1f),
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Btn(R.drawable.ic_panelleft, tr("Закрыть", "Close")) { panel = "" }
-                        }
-                        if (panel == "pages") Pages(b) else AudioPanel(b)
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    prefs.edit().putFloat("pdfSplit", splitRatio).apply()
+                                }
+                            ) { change, delta ->
+                                change.consume()
+                                splitRatio =
+                                    (splitRatio + delta / boardWidth.coerceAtLeast(1f)).coerceIn(
+                                        .24f,
+                                        .76f,
+                                    )
+                            }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.width(3.dp)
+                                .height(40.dp)
+                                .background(accent.copy(alpha = .55f), RoundedCornerShape(2.dp))
+                        )
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight()) {
+                if (!focus && !navigation.leftHanded) EditorSidePanel(b, rail)
+                Box(
+                    Modifier.weight(
+                            if (!focus && panel == "pdf" && other != null) 1f - splitRatio else 1f
+                        )
+                        .fillMaxHeight()
+                ) {
                     key(b) {
                         AndroidView(
                             { b },
@@ -217,7 +295,10 @@ fun MainActivity.Editor(b: Board) {
                         )
                     }
                     Row(
-                        Modifier.align(Alignment.BottomStart)
+                        Modifier.align(
+                                if (navigation.leftHanded) Alignment.BottomEnd
+                                else Alignment.BottomStart
+                            )
                             .padding(10.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(base.copy(.96f)),
@@ -239,18 +320,55 @@ fun MainActivity.Editor(b: Board) {
                             Btn(R.drawable.ic_chevronright, tr("Вперёд", "Next")) {
                                 b.go(b.page + 1)
                             }
-                            Btn(R.drawable.ic_plus, tr("Новый лист", "Add page")) { b.add() }
+                            if (b.zoomWindow) {
+                                Btn(R.drawable.ic_movedown, tr("Следующая строка", "Next line")) {
+                                    b.nextWritingLine()
+                                }
+                                Btn(R.drawable.ic_settings, tr("Окно письма", "Zoom window")) {
+                                    dialog = "zoomWindow"
+                                }
+                            } else Btn(R.drawable.ic_plus, tr("Новый лист", "Add page")) { b.add() }
                             if (b.pending > 0)
                                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         }
                     }
-                    if (!focus && panel.isEmpty())
-                        Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
-                            Chip(layoutName(b.book.layout)) { b.fit() }
+                    if (!focus && panel.isEmpty() && !b.zoomWindow) {
+                        Row(
+                            Modifier.align(
+                                    if (navigation.leftHanded) Alignment.BottomStart
+                                    else Alignment.BottomEnd
+                                )
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (!narrow) Chip(layoutName(b.book.layout)) { b.fit() }
+                            Chip("${b.zoomPercent}%") { b.zoomToActualSize() }
                         }
+                    }
                 }
+                if (!focus && navigation.leftHanded) EditorSidePanel(b, rail)
             }
         }
+    }
+}
+
+@Composable
+private fun MainActivity.EditorSidePanel(b: Board, rail: Dp) {
+    if (panel !in listOf("pages", "audio")) return
+    Column(
+        Modifier.width(if (panel == "pages") minOf(205.dp, rail) else rail)
+            .fillMaxHeight()
+            .background(base)
+    ) {
+        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (panel == "pages") tr("Страницы", "Pages") else tr("Лекция", "Lecture"),
+                Modifier.weight(1f),
+                fontWeight = FontWeight.Bold,
+            )
+            Btn(R.drawable.ic_panelleft, tr("Закрыть", "Close")) { panel = "" }
+        }
+        if (panel == "pages") Pages(b) else AudioPanel(b)
     }
 }
 

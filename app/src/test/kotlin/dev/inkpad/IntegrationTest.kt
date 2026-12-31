@@ -35,17 +35,17 @@ class IntegrationTest {
         val view = Board(ctx, store, b, 0)
         view.insert(listOf(pen))
         store.flush()
-        assertEquals(pen, store.marks(view.sheet.id).single())
+        assertEquals(pen, store.marks(view.sheet.id).single().copy(layer = 0))
         view.add(true)
         assertEquals(2, store.pages(b.id).size)
-        assertEquals(pen, store.marks(view.sheet.id).single())
+        assertEquals(pen, store.marks(view.sheet.id).single().copy(layer = 0))
         view.applyEdit(Edit(listOf(pen), emptyList()))
         store.flush()
         assertEquals(1, store.marks(view.pages[0].id).size)
         assertTrue(store.marks(view.pages[1].id).isEmpty())
         view.history(false)
         store.flush()
-        assertEquals(pen, store.marks(view.sheet.id).single())
+        assertEquals(pen, store.marks(view.sheet.id).single().copy(layer = 0))
     }
 
     @Test

@@ -38,6 +38,13 @@ fun MainActivity.Dialogs() {
                     extraTools = !extraTools
                     prefs.edit().putBoolean("extra", extraTools).apply()
                 }
+                Chip(tr("Перо и жесты", "Pen and gestures")) { dialog = "gestures" }
+                Chip(tr("Фигуры при удержании", "Hold to snap shapes"), snapShapes) {
+                    snapShapes = !snapShapes
+                    board?.snapShapes = snapShapes
+                    other?.snapShapes = snapShapes
+                    prefs.edit().putBoolean("snapShapes", snapShapes).apply()
+                }
                 Chip(tr("Диагностика пера", "Stylus diagnostics"), readDiagnostic) {
                     readDiagnostic = !readDiagnostic
                 }
@@ -55,7 +62,7 @@ fun MainActivity.Dialogs() {
                 ) {
                     pick("*/*") { uri -> work({ Speech.install(this@Dialogs, uri) }) }
                 }
-                Text("0.1.0  ·  GPL-3.0-only", fontSize = 13.sp)
+                Text("0.1.1  ·  GPL-3.0-only", fontSize = 13.sp)
                 Strip {
                     listOf("GPL", "Lucide", "Apache", "NOTICE").forEach { name ->
                         Chip(name) { dialog = name }
@@ -118,6 +125,40 @@ fun MainActivity.Dialogs() {
                         folder(true, false)
                     }
             }
+        "gestures" ->
+            Modal(tr("Перо и жесты", "Pen and gestures")) {
+                val n = navigation
+                Chip(tr("Только стилус", "Stylus only"), n.stylusOnly) {
+                    changeNavigation(n.copy(stylusOnly = !n.stylusOnly))
+                }
+                Chip(tr("Защита от ладони", "Palm protection"), n.protectPalm) {
+                    changeNavigation(n.copy(protectPalm = !n.protectPalm))
+                }
+                Chip(tr("Перемещение двумя пальцами", "Two-finger pan"), n.twoFingerPan) {
+                    changeNavigation(n.copy(twoFingerPan = !n.twoFingerPan))
+                }
+                Chip(tr("Блокировать масштаб", "Lock zoom"), n.lockScale) {
+                    changeNavigation(n.copy(lockScale = !n.lockScale))
+                }
+                Chip(tr("Блокировать перемещение", "Lock pan"), n.lockPan) {
+                    changeNavigation(n.copy(lockPan = !n.lockPan))
+                }
+                Chip(
+                    tr("Двойное касание для истории", "Double tap for history"),
+                    n.historyGestures,
+                ) {
+                    changeNavigation(n.copy(historyGestures = !n.historyGestures))
+                }
+                Text(
+                    tr(
+                        "Два пальца — отмена. Три пальца — повтор.",
+                        "Two fingers undo. Three fingers redo.",
+                    )
+                )
+                Chip(tr("Для левшей", "Left-handed"), n.leftHanded) {
+                    changeNavigation(n.copy(leftHanded = !n.leftHanded))
+                }
+            }
         "deleteBook",
         "deletePage" ->
             Modal(tr("Подтвердите удаление", "Confirm deletion")) {
@@ -144,6 +185,7 @@ fun MainActivity.Dialogs() {
                     Strip {
                         Layout.entries.forEach { l ->
                             Chip(layoutName(l), l == b.book.layout) {
+                                if (b.zoomWindow) b.toggleZoomWindow()
                                 b.book = b.book.copy(layout = l)
                                 db.update(b.book)
                                 b.fit()
@@ -151,6 +193,22 @@ fun MainActivity.Dialogs() {
                             }
                         }
                     }
+                    if (clipboard.isNotEmpty())
+                        Chip(tr("Вставить объекты", "Paste objects")) {
+                            b.paste(clipboard)
+                            select(b, Tool.LASSO)
+                            dialog = ""
+                        }
+                    Chip(tr("Вставить интервал", "Insert space")) {
+                        select(b, Tool.SPACE)
+                        dialog = ""
+                    }
+                    if (b.book.layout != Layout.FREE)
+                        Chip(tr("Окно письма", "Zoom window"), b.zoomWindow) {
+                            b.toggleZoomWindow()
+                            dialog = ""
+                        }
+                    Chip(tr("Математика · графики", "Mathematics · plots")) { dialog = "math" }
                     Chip(tr("Страницы", "Pages")) {
                         panel = "pages"
                         dialog = ""
@@ -166,6 +224,18 @@ fun MainActivity.Dialogs() {
                             panel = "pdf"
                             dialog = ""
                         }
+                    if (b.pages.any { it.pdf.isNotBlank() })
+                        Chip(tr("Поиск по PDF", "Find in PDF")) {
+                            pageDialogBoard = b
+                            dialog = "pdfSearch"
+                        }
+                    Chip(tr("Перейти к странице", "Go to page")) {
+                        pageDialogBoard = b
+                        dialog = "pageNumber"
+                    }
+                    Chip(tr("Выбрать страницы для PDF", "Export selected pages")) {
+                        dialog = "pdfRange"
+                    }
                     if (b.book.layout == Layout.FREE)
                         Text(
                             tr(
@@ -177,11 +247,136 @@ fun MainActivity.Dialogs() {
                         Chip(tr("Лист в PDF", "Page to PDF")) { exportPdf(b, true) }
                         Chip(tr("Всё в PDF", "All to PDF")) { exportPdf(b, false) }
                     }
+                    if (b.book.layout != Layout.FREE)
+                        Chip(tr("Лист в PNG", "Page to PNG")) { exportPng(b) }
                     Chip(tr("Резервная копия", "Backup")) {
                         db.flush()
                         backup(db.books().first { it.id == b.book.id })
                     }
                     Chip(tr("Настройки", "Settings")) { dialog = "settings" }
+                }
+        "clearPage" ->
+            if (b != null)
+                Modal(tr("Очистить страницу?", "Clear page?")) {
+                    Text(
+                        tr(
+                            "Рисунки, текст и изображения исчезнут с текущей страницы. Исходный PDF и фон сохранятся. Действие можно отменить.",
+                            "Drawings, text and images will be cleared on this page. The original PDF and paper remain. You can undo this action.",
+                        )
+                    )
+                    Chip(tr("Очистить", "Clear"), true) {
+                        b.clearPage()
+                        dialog = ""
+                    }
+                }
+        "zoomWindow" ->
+            if (b != null)
+                Modal(tr("Окно письма", "Zoom window")) {
+                    ProfileSlider(
+                        tr("Увеличение", "Magnification"),
+                        b.windowMagnification,
+                        1.6f..6f,
+                    ) {
+                        b.resizeZoomWindow(magnification = it)
+                    }
+                    ProfileSlider(tr("Высота окна", "Window height"), b.windowHeight, .26f..0.55f) {
+                        b.resizeZoomWindow(fraction = it)
+                    }
+                    Chip(tr("Автопереход", "Auto advance"), b.advanceWindow) {
+                        b.advanceWindow = !b.advanceWindow
+                    }
+                    Text(
+                        tr(
+                            "Перемещайте рамку касанием на верхнем листе. Пишите в нижней части.",
+                            "Move the rectangle by touching the upper page. Write in the lower pane.",
+                        )
+                    )
+                }
+        "pdfSearch" -> pageDialogBoard?.let { PdfSearchDialog(it) }
+        "pageNumber" ->
+            pageDialogBoard?.let { target ->
+                var page by remember(target) { mutableStateOf((target.page + 1).toString()) }
+                Modal(tr("Перейти к странице", "Go to page")) {
+                    Field(page, tr("Номер страницы", "Page number")) { page = it }
+                    val index = page.toIntOrNull()?.minus(1)
+                    if (index != null && index in target.pages.indices)
+                        Chip(tr("Перейти", "Go"), true) {
+                            target.go(index)
+                            dialog = ""
+                        }
+                }
+            }
+        "pdfRange" ->
+            if (b != null)
+                Modal(tr("Выбрать страницы", "Select pages")) {
+                    var range by remember { mutableStateOf("") }
+                    Field(range, tr("Например 1-3, 5", "For example 1-3, 5")) { range = it }
+                    val indices =
+                        remember(range, b.pages.size) {
+                            runCatching { pageRange(range, b.pages.size) }.getOrNull()
+                        }
+                    if (indices != null)
+                        Chip(tr("Экспортировать PDF", "Export PDF"), true) {
+                            exportPdf(b, indices.map { b.pages[it] })
+                        }
+                }
+        "math" -> if (b != null) MathDialog(b)
+        "lasso" ->
+            if (b != null)
+                Modal(tr("Выделение", "Selection")) {
+                    Strip {
+                        Chip(tr("Свободное", "Freeform"), !selectionRegionRect) {
+                            selectionRegionRect = false
+                            b.rectangularLasso = false
+                            other?.rectangularLasso = false
+                        }
+                        Chip(tr("Прямоугольник", "Rectangle"), selectionRegionRect) {
+                            selectionRegionRect = true
+                            b.rectangularLasso = true
+                            other?.rectangularLasso = true
+                        }
+                    }
+                    val names =
+                        listOf(
+                            tr("Всё", "All"),
+                            tr("Рукопись", "Ink"),
+                            tr("Изображения", "Images"),
+                            tr("Геометрия", "Shapes"),
+                            tr("Печатный текст", "Text"),
+                            tr("Маркер", "Highlighter"),
+                        )
+                    MarkFilter.entries.chunked(2).forEach { filters ->
+                        Strip {
+                            filters.forEach { filter ->
+                                Chip(names[filter.ordinal], selectionFilter == filter) {
+                                    selectionFilter = filter
+                                    b.markFilter = filter
+                                    other?.markFilter = filter
+                                    b.clearSelection()
+                                }
+                            }
+                        }
+                    }
+                }
+        "selectionStyle" ->
+            if (b != null)
+                Modal(tr("Оформление выделения", "Selection style")) {
+                    Strip {
+                        colors.forEach { c ->
+                            Swatch(c, false) {
+                                b.restyle(color = c)
+                                dialog = ""
+                            }
+                        }
+                    }
+                    Strip {
+                        listOf(2f, 4f, 8f, 16f).forEach { width ->
+                            Chip(width.toInt().toString()) {
+                                b.restyle(width = width)
+                                dialog = ""
+                            }
+                        }
+                    }
                 }
         "brush" -> if (b != null) BrushDialog(b)
         "paper" -> if (b != null) PaperDialog(b)
@@ -259,14 +454,50 @@ fun MainActivity.BrushDialog(b: Board) {
                 ts.forEach { t -> Btn(tools[t.ordinal], toolName(t), q.tool == t) { select(b, t) } }
             }
         }
-        Text(tr("Толщина ", "Width ") + ("%.1f".format(q.width)))
-        Slider(q.width, { change(b, q.copy(width = it)) }, valueRange = .5f..64f)
-        if (q.tool == Tool.ERASER)
+        if (q.tool == Tool.ERASER) {
+            Text(tr("Диаметр ", "Diameter ") + "%.1f".format(q.width))
+            Slider(
+                q.width.coerceIn(1f, 128f),
+                { change(b, q.copy(width = it)) },
+                valueRange = 1f..128f,
+            )
             Strip {
-                Chip(tr("Штрих", "Stroke"), q.whole) { change(b, q.copy(whole = true)) }
-                Chip(tr("Фрагмент", "Partial"), !q.whole) { change(b, q.copy(whole = false)) }
+                listOf(8f, 18f, 36f, 64f).forEach { diameter ->
+                    Chip(diameter.toInt().toString(), q.width == diameter) {
+                        change(b, q.copy(width = diameter))
+                    }
+                }
             }
-        else {
+            val labels =
+                listOf(
+                    tr("Фрагмент", "Partial"),
+                    tr("Штрих целиком", "Whole stroke"),
+                    tr("Только фигуры", "Shapes only"),
+                    tr("Только маркер", "Highlighter only"),
+                )
+            EraseMode.entries.chunked(2).forEach { modes ->
+                Strip {
+                    modes.forEach { mode ->
+                        Chip(labels[mode.ordinal], q.eraseMode == mode) {
+                            change(b, q.copy(eraseMode = mode))
+                        }
+                    }
+                }
+            }
+            if (q.eraseMode == EraseMode.MARKER)
+                Text(
+                    tr(
+                        "Если есть выделение лассо, ластик действует только на выделенные штрихи маркера.",
+                        "With a lasso selection, only selected highlighter strokes are erased.",
+                    )
+                )
+            Chip(tr("Возвращаться к кисти", "Return to previous brush"), q.returnAfterErase) {
+                change(b, q.copy(returnAfterErase = !q.returnAfterErase))
+            }
+            Chip(tr("Очистить страницу…", "Clear page…")) { dialog = "clearPage" }
+        } else {
+            Text(tr("Толщина ", "Width ") + "%.1f".format(q.width))
+            Slider(q.width, { change(b, q.copy(width = it)) }, valueRange = .5f..64f)
             Strip {
                 colors.forEach { c ->
                     Swatch(c, q.color == c) {
@@ -293,20 +524,72 @@ fun MainActivity.BrushDialog(b: Board) {
                 },
                 valueRange = .04f..1f,
             )
-            Text(tr("Чувствительность", "Pressure sensitivity"))
-            Slider(q.sensitivity, { change(b, q.copy(sensitivity = it)) }, valueRange = .2f..3f)
+            if (q.tool in Tool.PEN..Tool.PENCIL) {
+                if (q.tool == Tool.PEN) {
+                    val names =
+                        listOf(
+                            tr("Шариковая", "Ballpoint"),
+                            tr("Перьевая", "Fountain"),
+                            tr("Гелевая", "Gel"),
+                            tr("Кисть", "Brush"),
+                        )
+                    Strip {
+                        Nib.entries.forEach { nib ->
+                            Chip(names[nib.ordinal], q.ink.nib == nib) {
+                                change(b, q.copy(ink = InkProfile(nib)))
+                            }
+                        }
+                    }
+                }
+                Text(tr("Чувствительность к нажатию", "Pressure sensitivity"))
+                Slider(q.sensitivity, { change(b, q.copy(sensitivity = it)) }, valueRange = .2f..3f)
+                ProfileSlider(tr("Мин. толщина", "Min width"), q.ink.minimum, .05f..1f) {
+                    change(b, q.copy(ink = q.ink.copy(minimum = it.coerceAtMost(q.ink.maximum))))
+                }
+                ProfileSlider(tr("Макс. толщина", "Max width"), q.ink.maximum, .5f..2.5f) {
+                    change(b, q.copy(ink = q.ink.copy(maximum = it.coerceAtLeast(q.ink.minimum))))
+                }
+                ProfileSlider(
+                    tr("Кривая · середина", "Pressure curve midpoint"),
+                    q.ink.midpoint,
+                    .05f..0.95f,
+                ) {
+                    change(b, q.copy(ink = q.ink.copy(midpoint = it)))
+                }
+                ProfileSlider(tr("Сглаживание", "Smoothing"), q.ink.smoothing, 0f..1f) {
+                    change(b, q.copy(ink = q.ink.copy(smoothing = it)))
+                }
+                ProfileSlider(tr("Стабилизация", "Stabilization"), q.ink.stabilization, 0f..1f) {
+                    change(b, q.copy(ink = q.ink.copy(stabilization = it)))
+                }
+            }
         }
         val key = encode(q)
+        val existing = fav.filter { runCatching { decode(it) == q }.getOrDefault(false) }.toSet()
         Chip(
-            if (key in fav) tr("Убрать из избранного", "Remove favorite")
+            if (existing.isNotEmpty()) tr("Убрать из избранного", "Remove favorite")
             else tr("В избранное", "Save favorite"),
-            key in fav,
+            existing.isNotEmpty(),
         ) {
-            prefs.edit().putStringSet("fav", if (key in fav) fav - key else fav + key).apply()
+            prefs
+                .edit()
+                .putStringSet("fav", if (existing.isNotEmpty()) fav - existing else fav + key)
+                .apply()
             refresh++
         }
         Chip(tr("Готово", "Done"), true) { dialog = "" }
     }
+}
+
+@Composable
+private fun ProfileSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    update: (Float) -> Unit,
+) {
+    Text(label + " · " + "%.2f".format(value))
+    Slider(value, update, valueRange = range)
 }
 
 @Composable
@@ -315,14 +598,27 @@ fun MainActivity.PaperDialog(b: Board) {
     var w by remember { mutableStateOf(p.w.toString()) }
     var h by remember { mutableStateOf(p.h.toString()) }
     Modal(tr("Лист", "Paper")) {
-        Paper.entries.forEach { type ->
-            Chip(
-                if (ru)
-                    listOf("Клетка", "Линейка", "Точки", "Чистый лист", "Координаты")[type.ordinal]
-                else type.name,
-                p.paper == type,
-            ) {
-                p = p.copy(paper = type)
+        val choices =
+            listOf(
+                Triple(Paper.GRID, 32, tr("Клетка", "Grid")),
+                Triple(Paper.GRID, 24, tr("Клетка 5 мм", "5 mm grid")),
+                Triple(Paper.GRID, 12, tr("Клетка 2,5 мм", "2.5 mm grid")),
+                Triple(Paper.RULED, 32, tr("Линейка", "Ruled")),
+                Triple(Paper.DOT, 24, tr("Точки", "Dots")),
+                Triple(Paper.BLANK, 32, tr("Чистый лист", "Blank")),
+                Triple(Paper.AXES, 32, tr("Координаты", "Axes")),
+                Triple(Paper.MILLIMETER, 24, tr("Миллиметровка", "Millimeter grid")),
+                Triple(Paper.CORNELL, 32, "Cornell"),
+                Triple(Paper.ISOMETRIC, 28, tr("Изометрия", "Isometric")),
+                Triple(Paper.MATH, 24, tr("Вычисления", "Calculations")),
+            )
+        choices.chunked(3).forEach { row ->
+            Strip {
+                row.forEach { (paper, gap, label) ->
+                    Chip(label, p.paper == paper && p.gap == gap) {
+                        p = p.copy(paper = paper, gap = gap)
+                    }
+                }
             }
         }
         Text(tr("Шаг ", "Spacing ") + p.gap)
@@ -334,6 +630,24 @@ fun MainActivity.PaperDialog(b: Board) {
             }
         }
         if (p.pdf.isBlank()) {
+            Strip {
+                val sizes =
+                    listOf(
+                        Triple("A3", 1414, 2000),
+                        Triple("A4", 1000, 1414),
+                        Triple("A5", 705, 1000),
+                    )
+                for ((label, width, height) in sizes) Chip(label) {
+                    val landscape = (w.toIntOrNull() ?: 0) > (h.toIntOrNull() ?: 0)
+                    w = (if (landscape) height else width).toString()
+                    h = (if (landscape) width else height).toString()
+                }
+                Chip(tr("Повернуть лист", "Swap orientation")) {
+                    val previous = w
+                    w = h
+                    h = previous
+                }
+            }
             Field(w, tr("Ширина", "Width")) { w = it }
             Field(h, tr("Высота", "Height")) { h = it }
         }

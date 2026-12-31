@@ -11,9 +11,9 @@ android {
         applicationId = "dev.inkpad.notes"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
+        versionCode = 2
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionName = "0.1.0"
+        versionName = "0.1.1"
         ndk { abiFilters += listOf("arm64-v8a","x86_64") }
     }
     flavorDimensions += "model"

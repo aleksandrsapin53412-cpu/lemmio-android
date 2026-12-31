@@ -19,6 +19,9 @@ enum class Tool {
     TEXT,
     IMAGE,
     MOVE,
+    DASH,
+    LASER,
+    SPACE,
 }
 
 enum class Layout {
@@ -33,6 +36,10 @@ enum class Paper {
     DOT,
     BLANK,
     AXES,
+    MILLIMETER,
+    CORNELL,
+    ISOMETRIC,
+    MATH,
 }
 
 data class Point(
@@ -64,8 +71,20 @@ data class Box(val l: Float, val t: Float, val r: Float, val b: Float) {
     fun union(a: Box) = Box(min(l, a.l), min(t, a.t), max(r, a.r), max(b, a.b))
 }
 
-fun bounds(ps: List<Point>) =
-    Box(ps.minOf { it.x }, ps.minOf { it.y }, ps.maxOf { it.x }, ps.maxOf { it.y })
+fun bounds(ps: List<Point>): Box {
+    val first = ps.first()
+    var l = first.x
+    var r = l
+    var t = first.y
+    var b = t
+    for (p in ps) {
+        l = min(l, p.x)
+        r = max(r, p.x)
+        t = min(t, p.y)
+        b = max(b, p.y)
+    }
+    return Box(l, t, r, b)
+}
 
 fun inside(p: Point, poly: List<Point>): Boolean {
     var odd = false
@@ -86,8 +105,22 @@ data class Mark(
     val value: String = "",
     val font: String = "",
     val id: String = uid(),
+    val layer: Long = 0,
 ) {
-    val box by lazy { bounds(pts).expand(if (tool == Tool.TEXT) 1f else width / 2) }
+    val isShape
+        get() = tool in Tool.LINE..Tool.OVAL
+
+    fun radius(p: Point): Float =
+        if (tool in Tool.PEN..Tool.PENCIL) (width * p.pressure / 2f).coerceAtLeast(.05f)
+        else width / 2f
+
+    val box by lazy {
+        when {
+            tool == Tool.TEXT || tool == Tool.IMAGE -> bounds(pts)
+            isShape -> bounds(path()).expand(width / 2)
+            else -> bounds(pts).expand(pts.maxOf(::radius))
+        }
+    }
 
     fun move(dx: Float, dy: Float, scale: Float = 1f, ox: Float = 0f, oy: Float = 0f) =
         copy(
@@ -122,62 +155,7 @@ data class Mark(
     }
 
     fun inLasso(poly: List<Point>): Boolean =
-        pts.any { inside(it, poly) } ||
-            inside(Point((box.l + box.r) / 2, (box.t + box.b) / 2), poly)
-
-    // Split each segment exactly where it crosses the circular eraser.
-    fun cut(c: Point, radius: Float, whole: Boolean): List<Mark> {
-        if (!box.expand(radius).includes(c)) return listOf(this)
-        if (tool == Tool.IMAGE || tool == Tool.TEXT) return emptyList()
-        val path = path()
-        val rad = radius + width / 2
-        if (path.size == 1) return if (c.dist(path.first()) <= rad) emptyList() else listOf(this)
-        val result = mutableListOf<Mark>()
-        var part = mutableListOf<Point>()
-        var touched = false
-        fun finish() {
-            if (part.isNotEmpty())
-                result +=
-                    copy(
-                        tool = if (tool in Tool.LINE..Tool.OVAL) Tool.PEN else tool,
-                        pts = part,
-                        id = uid(),
-                    )
-            part = mutableListOf()
-        }
-        for (i in 1 until path.size) {
-            val a = path[i - 1]
-            val b = path[i]
-            val dx = b.x - a.x
-            val dy = b.y - a.y
-            val d = dx * dx + dy * dy
-            if (d < 1e-9f) continue
-            val t = ((c.x - a.x) * dx + (c.y - a.y) * dy) / d
-            val distance = hypot(a.x + t * dx - c.x, a.y + t * dy - c.y)
-            val offset = sqrt(max(0f, rad * rad - distance * distance) / d)
-            val start = max(0f, t - offset)
-            val end = min(1f, t + offset)
-            if (start >= end) {
-                if (part.isEmpty()) part += a
-                part += b
-                continue
-            }
-            if (whole) return emptyList()
-            touched = true
-            if (start > 0) {
-                if (part.isEmpty()) part += a
-                part += a.mix(b, start)
-            }
-            finish()
-            if (end < 1) {
-                part += a.mix(b, end)
-                part += b
-            }
-        }
-        if (!touched) return listOf(this)
-        finish()
-        return result
-    }
+        poly.size >= 3 && intersectsSelection(poly, bounds(poly))
 }
 
 object Vectors {
@@ -221,14 +199,34 @@ data class Brush(
     val color: Int = 0xff2855ce.toInt(),
     val width: Float = 3f,
     val sensitivity: Float = 1f,
-    val whole: Boolean = false,
+    val eraseMode: EraseMode = EraseMode.PARTIAL,
+    val returnAfterErase: Boolean = false,
+    val ink: InkProfile = InkProfile(),
 ) {
-    fun thickness(pressure: Float, tilt: Float): Float =
-        if (tool == Tool.PEN || tool == Tool.PENCIL)
-            width *
-                (.28f + .92f * pressure.coerceIn(0f, 1f).pow(1f / sensitivity.coerceIn(.2f, 3f))) *
-                (if (tool == Tool.PENCIL) 1f + .55f * sin(tilt) else 1f)
-        else width
+    val eraserRadius
+        get() = width / 2f
+
+    fun thickness(
+        pressure: Float,
+        tilt: Float,
+        orientation: Float? = null,
+        heading: Float? = null,
+    ): Float {
+        if (tool !in Tool.PEN..Tool.PENCIL) return width
+        val tiltWeight = sin(tilt.coerceIn(0f, PI.toFloat() / 2f))
+        val shape =
+            when {
+                tool == Tool.PENCIL -> 1f + .55f * tiltWeight
+                ink.nib == Nib.FOUNTAIN && orientation != null && heading != null ->
+                    .76f + (.65f + .2f * tiltWeight) * abs(sin(heading - orientation))
+                ink.nib == Nib.BRUSH -> 1f + .22f * tiltWeight
+                else -> 1f
+            }
+        val factor = ink.factor(pressure, sensitivity)
+        // Restrict nib effects to the selected range for customized profiles.
+        val limit = if (tool == Tool.PENCIL) ink.maximum * 1.55f else ink.maximum
+        return width * (factor * shape).coerceIn(ink.minimum, limit)
+    }
 }
 
 data class Edit(val before: List<Mark>, val after: List<Mark>)

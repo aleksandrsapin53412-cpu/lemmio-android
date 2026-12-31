@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
-import java.util.Locale
 import kotlin.math.*
 import kotlinx.coroutines.*
 
@@ -53,6 +52,9 @@ val tools =
         R.drawable.ic_type,
         R.drawable.ic_image,
         R.drawable.ic_hand,
+        R.drawable.ic_dash,
+        R.drawable.ic_laser,
+        R.drawable.ic_movedown,
     )
 
 class MainActivity : ComponentActivity() {
@@ -61,8 +63,12 @@ class MainActivity : ComponentActivity() {
     var ru by mutableStateOf(true)
     var look by mutableIntStateOf(0)
     var dark by mutableStateOf(false)
+    var clipboard by mutableStateOf<List<Mark>>(emptyList())
+    var selectionRegionRect by mutableStateOf(false)
+    var selectionFilter by mutableStateOf(MarkFilter.ALL)
     var board by mutableStateOf<Board?>(null)
     var other by mutableStateOf<Board?>(null)
+    var pageDialogBoard: Board? = null
     var dialog by mutableStateOf("")
     var editBook by mutableStateOf<Book?>(null)
     var panel by mutableStateOf("")
@@ -78,6 +84,26 @@ class MainActivity : ComponentActivity() {
     var status by mutableStateOf("")
     var pickedTape by mutableStateOf<Tape?>(null)
     var readDiagnostic by mutableStateOf(false)
+    var navigation by mutableStateOf(Navigation())
+    var snapShapes by mutableStateOf(false)
+    var splitRatio by mutableFloatStateOf(.5f)
+
+    fun changeNavigation(value: Navigation) {
+        navigation = value
+        board?.navigation = value
+        other?.navigation = value
+        prefs
+            .edit()
+            .putBoolean("stylusOnly", value.stylusOnly)
+            .putBoolean("twoFingerPan", value.twoFingerPan)
+            .putBoolean("protectPalm", value.protectPalm)
+            .putBoolean("lockScale", value.lockScale)
+            .putBoolean("lockPan", value.lockPan)
+            .putBoolean("historyGestures", value.historyGestures)
+            .putBoolean("leftHanded", value.leftHanded)
+            .apply()
+    }
+
     var extraTools by mutableStateOf(true)
     val accent
         get() =
@@ -135,6 +161,9 @@ class MainActivity : ComponentActivity() {
                 "Текст",
                 "Изображение",
                 "Рука",
+                "Пунктир",
+                "Лазерная указка",
+                "Вставить интервал",
             )[t.ordinal],
             listOf(
                 "Pen",
@@ -149,6 +178,9 @@ class MainActivity : ComponentActivity() {
                 "Text",
                 "Image",
                 "Pan",
+                "Dashed line",
+                "Laser pointer",
+                "Insert space",
             )[t.ordinal],
         )
 
@@ -193,6 +225,10 @@ class MainActivity : ComponentActivity() {
     private val savePdf =
         registerForActivityResult(CreateDocument("application/pdf")) { uri ->
             if (uri != null) safe { action?.invoke(uri) }
+        }
+    private val savePng =
+        registerForActivityResult(CreateDocument("image/png")) { uri ->
+            uri?.let { safe { action?.invoke(it) } }
         }
     private val saveZip =
         registerForActivityResult(CreateDocument("application/zip")) { uri ->
@@ -269,20 +305,39 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun exportPdf(b: Board, one: Boolean) {
+    fun exportPdf(b: Board, one: Boolean) = exportPdf(b, if (one) listOf(b.sheet) else b.pages)
+
+    fun exportPdf(b: Board, ps: List<Sheet>) {
         dialog = ""
-        b.db.flush()
-        val ps = if (one) listOf(b.sheet) else b.pages
+        val free = b.book.layout == Layout.FREE
         action = { u ->
             work({
                 requireNotNull(contentResolver.openOutputStream(u)).use {
-                    Drawing(this).export(db, ps, b.book.layout == Layout.FREE, it)
+                    db.flush()
+                    Drawing(this).export(db, ps, free, it)
                 }
             }) {
                 message(tr("PDF сохранён", "PDF saved"))
             }
         }
         savePdf.launch(b.book.name + ".pdf")
+    }
+
+    fun exportPng(b: Board) {
+        val sheet = b.sheet
+        val name = b.book.name + "-" + (b.page + 1) + ".png"
+        dialog = ""
+        action = { uri ->
+            work({
+                db.flush()
+                requireNotNull(contentResolver.openOutputStream(uri)).use {
+                    Drawing(this).exportPng(sheet, db.marks(sheet.id), it)
+                }
+            }) {
+                message(tr("PNG сохранён", "PNG saved"))
+            }
+        }
+        savePng.launch(name)
     }
 
     fun backup(b: Book) {
@@ -339,6 +394,10 @@ class MainActivity : ComponentActivity() {
 
     fun makeBoard(b: Book): Board {
         val view = Board(this, db, b, prefs.getInt(b.id, 0))
+        view.navigation = navigation
+        view.snapShapes = snapShapes
+        view.rectangularLasso = selectionRegionRect
+        view.markFilter = selectionFilter
         view.brush =
             Brush(
                 color =
@@ -368,9 +427,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        view.onSwitch = {
-            select(view, if (view.brush.tool == Tool.ERASER) Tool.PEN else Tool.ERASER)
-        }
+        prefs.getString("tool-ERASER", null)?.let { view.hardwareEraser = decode(it) }
+        view.onSwitch = { toggleEraser(view) }
         view.onFailure = {
             if (status != it) {
                 status = it
@@ -380,23 +438,31 @@ class MainActivity : ComponentActivity() {
         return view
     }
 
+    private fun toggleEraser(source: Board) {
+        val view = board ?: source
+        if (view.brush.tool != Tool.ERASER) select(view, Tool.ERASER) else view.restoreBrush()
+        if (source !== view) source.brush = view.brush
+        other?.brush = view.brush
+    }
+
     fun select(view: Board, t: Tool) {
-        view.clearSelection()
+        if (t != Tool.ERASER && t != Tool.LASSO) view.clearSelection()
         val defaults =
             when (t) {
-                Tool.ERASER -> 18f
+                Tool.ERASER -> 36f
                 Tool.MARKER -> 26f
                 Tool.PENCIL -> 2f
+                Tool.LASER -> 5f
                 Tool.TEXT -> 32f
                 else -> 3f
             }
         val config = prefs.getString("tool-" + t, null)
         val defaultColor =
-            if (t == Tool.MARKER) 0x62ffca30
+            if (t == Tool.LASER) 0xffff3d53.toInt()
+            else if (t == Tool.MARKER) 0x62ffca30
             else if (view.brush.tool == Tool.MARKER) colors[1] else view.brush.color
         view.brush =
-            config?.let { decode(it) }
-                ?: view.brush.copy(tool = t, width = defaults, color = defaultColor)
+            config?.let { decode(it) } ?: Brush(tool = t, width = defaults, color = defaultColor)
         other?.brush = view.brush
     }
 
@@ -447,11 +513,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        ru = prefs.getBoolean("ru", Locale.getDefault().language == "ru")
+        ru = prefs.getBoolean("ru", true)
+        snapShapes = prefs.getBoolean("snapShapes", false)
         look = prefs.getInt("look", 0)
         dark = prefs.getBoolean("dark", look == 2)
         font = prefs.getString("font", "").orEmpty()
         extraTools = prefs.getBoolean("extra", true)
+        navigation =
+            Navigation(
+                prefs.getBoolean("stylusOnly", true),
+                prefs.getBoolean("twoFingerPan", false),
+                prefs.getBoolean("protectPalm", true),
+                prefs.getBoolean("lockScale", false),
+                prefs.getBoolean("lockPan", false),
+                prefs.getBoolean("historyGestures", true),
+                prefs.getBoolean("leftHanded", false),
+            )
+        splitRatio = prefs.getFloat("pdfSplit", .5f).coerceIn(.24f, .76f)
         setContent {
             val scheme =
                 if (dark) darkColorScheme(primary = accent, surface = base, onSurface = ink)

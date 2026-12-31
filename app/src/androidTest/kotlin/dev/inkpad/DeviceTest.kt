@@ -1,6 +1,7 @@
 package dev.inkpad
 
 import android.graphics.Color
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -31,6 +32,37 @@ class DeviceTest {
         } finally {
             db.remove(b.id)
             ctx.assetFile(id).delete()
+        }
+    }
+
+    @Test
+    fun pdfTextSearchFindsNativeTextAndDoesNotChangeSource() {
+        org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 35)
+        val db = Store.get(ctx)
+        val book = Book("PDF text search")
+        val sheet = Sheet(paper = Paper.BLANK)
+        val source = ctx.assetFile(uid())
+        db.create(book, listOf(sheet))
+        try {
+            val text =
+                Mark(
+                    Tool.TEXT,
+                    listOf(Point(80f, 120f), Point(300f, 166f)),
+                    Color.BLACK,
+                    26f,
+                    "Lemmio needle",
+                )
+            db.transaction { db.writeMark(this, sheet.id, text) }
+            source.outputStream().use { Drawing(ctx).export(db, listOf(sheet), false, it) }
+            val original = source.readBytes()
+            val pages = Drawing(ctx).pdfPages(source.name)
+            val hit = findPdfText(ctx, pages, "needle").single()
+            assertEquals(pages.single().id, hit.sheetId)
+            assertTrue(hit.rectangles.all { it.l >= 0f && it.r <= pages.single().w && it.b > it.t })
+            assertArrayEquals(original, source.readBytes())
+        } finally {
+            db.remove(book.id)
+            source.delete()
         }
     }
 

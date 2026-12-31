@@ -1,8 +1,10 @@
 # Lemmio for Android
 
-[Русский](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md)
+[Русский](README.md) · [Architecture](docs/ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
-An offline tablet notebook built for handwritten mathematics. Version 0.1.0 is a development build. The public release and production signing key are pending approval. Keep an independent backup of essential lecture material.
+An offline tablet notebook built for handwritten mathematics. Version 0.1.1 is a development build. The public release and production signing key are pending approval. Keep an independent backup of essential lecture material.
+
+[Changes and device checklist (Russian)](docs/v0.1.1-dev.ru.md)
 
 ![Editor](docs/images/editor.png)
 

@@ -12,18 +12,20 @@ class GeometryTest {
 
     @Test
     fun exactCut() {
-        val parts = line.cut(Point(50f, 0f), 9f, false)
+        val parts = Sweep(Point(50f, 0f), Point(50f, 0f), 9f).cut(line, EraseMode.PARTIAL)!!
         assertEquals(2, parts.size)
         assertEquals(40f, parts[0].pts.last().x, .001f)
         assertEquals(60f, parts[1].pts.first().x, .001f)
         assertEquals(60, parts[1].pts.first().time)
-        assertEquals(.64f, parts[1].pts.first().pressure, .001f)
+        assertEquals(1f, parts[1].pts.first().pressure, .001f)
     }
 
     @Test
     fun wholeAndMiss() {
-        assertTrue(line.cut(Point(50f, 0f), 1f, true).isEmpty())
-        assertSame(line, line.cut(Point(50f, 15f), 1f, false).single())
+        assertTrue(
+            Sweep(Point(50f, 0f), Point(50f, 0f), 1f).cut(line, EraseMode.STROKE)!!.isEmpty()
+        )
+        assertNull(Sweep(Point(50f, 15f), Point(50f, 15f), 1f).cut(line, EraseMode.PARTIAL))
     }
 
     @Test

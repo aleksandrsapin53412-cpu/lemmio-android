@@ -54,7 +54,8 @@ private fun SQLiteDatabase.runSql(sql: String, vararg args: Any) = execSQL(sql, 
 private fun <T> SQLiteDatabase.rows(sql: String, vararg args: String, read: (Cursor) -> T) =
     rawQuery(sql, args).use { c -> buildList { while (c.moveToNext()) add(read(c)) } }
 
-class Store private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 1) {
+class Store internal constructor(ctx: Context, filename: String = "notes.db") :
+    SQLiteOpenHelper(ctx, filename, null, 2) {
     companion object {
         @Volatile private var instance: Store? = null
 
@@ -86,16 +87,21 @@ class Store private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db"
         )
         db.execSQL("CREATE INDEX pages_book ON pages(book,pos)")
         db.execSQL(
-            "CREATE TABLE marks(page TEXT REFERENCES pages(id) ON DELETE CASCADE,id TEXT,tool TEXT,pts BLOB,color INTEGER,width REAL,value TEXT,font TEXT,PRIMARY KEY(page,id))"
+            "CREATE TABLE marks(page TEXT REFERENCES pages(id) ON DELETE CASCADE,id TEXT,tool TEXT,pts BLOB,color INTEGER,width REAL,value TEXT,font TEXT,layer INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(page,id))"
         )
         db.execSQL(
             "CREATE TABLE tapes(book TEXT REFERENCES books(id) ON DELETE CASCADE,file TEXT PRIMARY KEY,transcript TEXT,created INTEGER)"
         )
         db.execSQL("CREATE TABLE seen(version TEXT PRIMARY KEY)")
+        db.execSQL("CREATE INDEX marks_layer ON marks(page,layer)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
-        error("Unsupported schema")
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        check(oldVersion == 1 && newVersion == 2)
+        db.execSQL("ALTER TABLE marks ADD COLUMN layer INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE marks SET layer = rowid")
+        db.execSQL("CREATE INDEX marks_layer ON marks(page,layer)")
+    }
 
     fun books() =
         readableDatabase.rows("SELECT * FROM books ORDER BY modified DESC") { c ->
@@ -128,7 +134,7 @@ class Store private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db"
         }
 
     fun marks(page: String) =
-        readableDatabase.rows("SELECT * FROM marks WHERE page=? ORDER BY rowid", page) { c ->
+        readableDatabase.rows("SELECT * FROM marks WHERE page=? ORDER BY layer,rowid", page) { c ->
             Mark(
                 Tool.valueOf(c.getString(2)),
                 Vectors.read(c.getBlob(3)),
@@ -137,6 +143,7 @@ class Store private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db"
                 c.getString(6),
                 c.getString(7),
                 c.getString(1),
+                c.getLong(8),
             )
         }
 
@@ -216,7 +223,12 @@ class Store private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db"
 
     fun writeMark(db: SQLiteDatabase, page: String, m: Mark) {
         db.runSql(
-            "INSERT INTO marks VALUES(?,?,?,?,?,?,?,?)",
+            """
+                INSERT INTO marks(page,id,tool,pts,color,width,value,font,layer)
+                VALUES(?,?,?,?,?,?,?,?,COALESCE(NULLIF(?,0),
+                    (SELECT COALESCE(MAX(layer),0)+1 FROM marks WHERE page=?)))
+            """
+                .trimIndent(),
             page,
             m.id,
             m.tool.name,
@@ -225,6 +237,8 @@ class Store private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db"
             m.width,
             m.value,
             m.font,
+            m.layer,
+            page,
         )
     }
 
@@ -285,7 +299,7 @@ class Store private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db"
             }
             duplicate?.let { (from, to) ->
                 runSql(
-                    "INSERT INTO marks SELECT ?,id,tool,pts,color,width,value,font FROM marks WHERE page=? ORDER BY rowid",
+                    "INSERT INTO marks SELECT ?,id,tool,pts,color,width,value,font,layer FROM marks WHERE page=? ORDER BY layer,rowid",
                     to,
                     from,
                 )
